@@ -8,11 +8,19 @@ const FILTERS = ['All tasks', 'In progress', 'To do', 'Completed']
 const WORKSPACE_NAME = import.meta.env.VITE_WORKSPACE_NAME || 'PulseWorks'
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: 'grid' },
-  { label: 'My tasks', icon: 'check' },
-  { label: 'Projects', icon: 'folder' },
-  { label: 'Inbox', icon: 'inbox', count: '3' },
-  { label: 'Knowledge base', icon: 'sparkles' },
+  { label: 'Tasks', icon: 'check' },
+  { label: 'Analytics', icon: 'chart' },
+  { label: 'Settings', icon: 'settings' },
 ]
+
+const externalProfileSchema = z.object({
+  name: z.string(),
+  username: z.string(),
+  email: z.string(),
+  company: z.object({
+    name: z.string(),
+  }),
+})
 
 function localDateString(date = new Date()) {
   const year = date.getFullYear()
@@ -95,6 +103,7 @@ const iconShapes = {
   inbox: <><path d="M4 4h16l2 10v5H2v-5z" /><path d="M2 14h6l2 3h4l2-3h6" /></>,
   sparkles: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9z" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1L11 7.4h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" /></>,
+  chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /><path d="M4 10h6M10 4h6M16 13h6" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9a2.5 2.5 0 1 1 4.3 1.8c-1.1 1.1-1.9 1.4-1.9 3" /><path d="M12 17h.01" /></>,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
   search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></>,
@@ -194,11 +203,11 @@ function Sidebar({ activeItem, onNavigate, isOpen, onClose }) {
   )
 }
 
-function Navbar({ onMenuClick, search, onSearchChange }) {
+function Navbar({ onMenuClick, search, onSearchChange, activeItem }) {
   return (
     <header className="topbar">
       <button className="mobile-menu" type="button" onClick={onMenuClick} aria-label="Open navigation"><Icon name="menu" size={20} /></button>
-      <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>Overview</strong></div>
+      <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{activeItem}</strong></div>
       <label className="search-box">
         <Icon name="search" size={17} />
         <input aria-label="Search tasks" placeholder="Search anything..." value={search} onChange={(event) => onSearchChange(event.target.value)} />
@@ -349,10 +358,164 @@ function TaskForm({ onClose, onCreate }) {
   )
 }
 
+function TasksPage({ tasks, activeFilter, setActiveFilter, search, setSearch, toggleTask, onCreate }) {
+  const filteredTasks = tasks.filter((task) => {
+    const matchesFilter = activeFilter === 'All tasks' || task.status === activeFilter
+    const query = search.trim().toLowerCase()
+    const matchesSearch = !query || `${task.title} ${task.description} ${task.project} ${task.assignee}`.toLowerCase().includes(query)
+    return matchesFilter && matchesSearch
+  })
+
+  return (
+    <main className="dashboard">
+      <div className="page-heading">
+        <div><div className="page-date">Workspace tasks</div><h1>Tasks <span className="wave">✦</span></h1><p>Plan, prioritize, and complete the work that matters.</p></div>
+        <button className="button button-primary create-button" type="button" onClick={onCreate}><Icon name="plus" size={18} />Create task</button>
+      </div>
+      <section className="tasks-section" aria-labelledby="tasks-page-heading">
+        <div className="section-heading">
+          <div><div className="section-title-row"><h2 id="tasks-page-heading">All tasks</h2><span className="task-total">{tasks.length}</span></div><p>Keep your momentum going.</p></div>
+          <button className="button button-secondary" type="button" onClick={() => setActiveFilter(activeFilter === 'All tasks' ? 'In progress' : 'All tasks')}><Icon name="filter" size={16} />{activeFilter === 'All tasks' ? 'Filter' : 'Clear filter'}</button>
+        </div>
+        <div className="task-toolbar">
+          <div className="task-tabs" role="tablist" aria-label="Filter tasks">
+            {FILTERS.map((filter) => (
+              <button className={`task-tab ${activeFilter === filter ? 'task-tab-active' : ''}`} key={filter} type="button" role="tab" aria-selected={activeFilter === filter} onClick={() => setActiveFilter(filter)}>
+                {filter}<span>{filter === 'All tasks' ? tasks.length : tasks.filter((task) => task.status === filter).length}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="task-list">
+          {filteredTasks.length > 0
+            ? filteredTasks.map((task) => <TaskCard key={task.id} task={task} onToggle={toggleTask} />)
+            : <div className="empty-state"><span className="empty-icon"><Icon name="search" size={21} /></span><strong>No tasks found</strong><p>Try a different search or filter.</p><button type="button" onClick={() => { setSearch(''); setActiveFilter('All tasks') }}>Clear search and filters</button></div>}
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function AnalyticsPage({ tasks }) {
+  const [profile, setProfile] = useState(null)
+  const [status, setStatus] = useState('loading')
+  const [error, setError] = useState('')
+  const completed = tasks.filter((task) => task.status === 'Completed').length
+  const inProgress = tasks.filter((task) => task.status === 'In progress').length
+  const toDo = tasks.filter((task) => task.status === 'To do').length
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000)
+    const apiUrl = import.meta.env.VITE_EXTERNAL_API_URL || 'https://jsonplaceholder.typicode.com/users/1'
+
+    async function loadProfile() {
+      try {
+        setStatus('loading')
+        setError('')
+        const response = await fetch(apiUrl, { signal: controller.signal, headers: { Accept: 'application/json' } })
+        if (!response.ok) throw new Error(`Request failed (${response.status})`)
+        const json = await response.json()
+        const result = externalProfileSchema.safeParse(json)
+        if (!result.success) throw new Error('The external API returned an unexpected response.')
+        setProfile(result.data)
+        setStatus('success')
+      } catch (requestError) {
+        if (controller.signal.aborted) {
+          setError('The external API took too long to respond.')
+        } else {
+          setError(requestError instanceof Error ? requestError.message : 'Could not load external data.')
+        }
+        setStatus('error')
+      } finally {
+        window.clearTimeout(timeoutId)
+      }
+    }
+
+    loadProfile()
+    return () => {
+      window.clearTimeout(timeoutId)
+      controller.abort()
+    }
+  }, [])
+
+  return (
+    <main className="dashboard">
+      <div className="page-heading">
+        <div><div className="page-date">Workspace analytics</div><h1>Analytics <span className="wave">✦</span></h1><p>Understand workload and delivery trends at a glance.</p></div>
+      </div>
+      <section className="analytics-grid" aria-label="Task analytics">
+        <article className="analytics-card"><span>Completed</span><strong>{completed}</strong><small>tasks finished</small></article>
+        <article className="analytics-card"><span>In progress</span><strong>{inProgress}</strong><small>currently active</small></article>
+        <article className="analytics-card"><span>To do</span><strong>{toDo}</strong><small>ready to start</small></article>
+        <article className="analytics-card"><span>Total</span><strong>{tasks.length}</strong><small>workspace tasks</small></article>
+      </section>
+      <section className="api-card" aria-live="polite">
+        <div className="api-card-heading">
+          <div><span className="modal-eyebrow">EXTERNAL DATA</span><h2>Team profile</h2></div>
+          <span className={`api-status api-status-${status}`}>{status === 'loading' ? 'Connecting' : status === 'success' ? 'Live' : 'Unavailable'}</span>
+        </div>
+        {status === 'loading' && <div className="api-loading">Loading verified profile data...</div>}
+        {status === 'error' && <div className="api-error"><strong>External service unavailable</strong><span>{error}</span></div>}
+        {status === 'success' && profile && (
+          <div className="api-profile">
+            <Avatar name={profile.name} />
+            <div><strong>{profile.name}</strong><span>@{profile.username}</span></div>
+            <span>{profile.email}</span>
+            <span>{profile.company.name}</span>
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
+
+function SettingsPage({ notice, onNotice }) {
+  const [settings, setSettings] = useState({
+    taskUpdates: true,
+    weeklySummary: true,
+    mentions: false,
+  })
+
+  function toggleSetting(key) {
+    setSettings((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  function saveSettings() {
+    onNotice('Workspace settings saved.')
+  }
+
+  return (
+    <main className="dashboard">
+      <div className="page-heading">
+        <div><div className="page-date">Workspace preferences</div><h1>Settings <span className="wave">✦</span></h1><p>Manage notifications and workspace behavior.</p></div>
+        <button className="button button-primary" type="button" onClick={saveSettings}>Save changes</button>
+      </div>
+      <section className="settings-card">
+        <div className="settings-section-heading"><div><span className="modal-eyebrow">NOTIFICATIONS</span><h2>Stay informed</h2></div></div>
+        {[
+          ['taskUpdates', 'Task updates', 'Get notified when a task changes status.'],
+          ['weeklySummary', 'Weekly summary', 'Receive a Monday summary of workspace progress.'],
+          ['mentions', 'Mentions', 'Get notified when someone mentions you.'],
+        ].map(([key, title, description]) => (
+          <label className="setting-row" key={key}>
+            <span><strong>{title}</strong><small>{description}</small></span>
+            <input type="checkbox" checked={settings[key]} onChange={() => toggleSetting(key)} />
+          </label>
+        ))}
+      </section>
+      {notice && <div className="settings-saved" role="status">{notice}</div>}
+    </main>
+  )
+}
+
 function App() {
   const [tasks, setTasks] = useState(initialTasks)
   const [activeFilter, setActiveFilter] = useState('All tasks')
-  const [activeItem, setActiveItem] = useState('Dashboard')
+  const [activeItem, setActiveItem] = useState(() => {
+    const hash = window.location.hash.replace('#', '').toLowerCase()
+    return hash === 'tasks' ? 'Tasks' : hash === 'analytics' ? 'Analytics' : hash === 'settings' ? 'Settings' : 'Dashboard'
+  })
   const [search, setSearch] = useState('')
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -362,6 +525,15 @@ function App() {
   useEffect(() => {
     const intervalId = window.setInterval(() => setNow(new Date()), 60_000)
     return () => window.clearInterval(intervalId)
+  }, [])
+
+  useEffect(() => {
+    function syncPageFromHash() {
+      const hash = window.location.hash.replace('#', '').toLowerCase()
+      setActiveItem(hash === 'tasks' ? 'Tasks' : hash === 'analytics' ? 'Analytics' : hash === 'settings' ? 'Settings' : 'Dashboard')
+    }
+    window.addEventListener('hashchange', syncPageFromHash)
+    return () => window.removeEventListener('hashchange', syncPageFromHash)
   }, [])
 
   const completedTasks = tasks.filter((task) => task.status === 'Completed').length
@@ -392,6 +564,7 @@ function App() {
 
   function navigate(item) {
     setActiveItem(item)
+    window.location.hash = item.toLowerCase()
     setIsSidebarOpen(false)
   }
 
@@ -402,7 +575,14 @@ function App() {
     <div className="app-shell">
       <Sidebar activeItem={activeItem} onNavigate={navigate} isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
       <div className="workspace">
-        <Navbar onMenuClick={() => setIsSidebarOpen(true)} search={search} onSearchChange={setSearch} />
+        <Navbar onMenuClick={() => setIsSidebarOpen(true)} search={search} onSearchChange={setSearch} activeItem={activeItem} />
+        {activeItem === 'Tasks' ? (
+          <TasksPage tasks={tasks} activeFilter={activeFilter} setActiveFilter={setActiveFilter} search={search} setSearch={setSearch} toggleTask={toggleTask} onCreate={() => setIsFormOpen(true)} />
+        ) : activeItem === 'Analytics' ? (
+          <AnalyticsPage tasks={tasks} />
+        ) : activeItem === 'Settings' ? (
+          <SettingsPage notice={notice} onNotice={setNotice} />
+        ) : (
         <main className="dashboard">
           <div className="page-heading">
             <div><div className="page-date">{formattedDate}</div><h1>{greeting}, Alex <span className="wave">✦</span></h1><p>Here’s what’s happening across your workspace today.</p></div>
@@ -462,6 +642,7 @@ function App() {
 
           <footer className="dashboard-footer"><span>Made for teams that move work forward.</span><span><span className="footer-status-dot" />All changes saved</span></footer>
         </main>
+        )}
       </div>
       {isFormOpen && <TaskForm onClose={() => setIsFormOpen(false)} onCreate={createTask} />}
       {notice && <div className="toast-message" role="status"><span>✓</span>{notice}</div>}
